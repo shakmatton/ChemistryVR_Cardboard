@@ -8,13 +8,7 @@ public class DialogueController : MonoBehaviour
 
     [Header("Dialogue UI")]
     [SerializeField] private TMP_Text dialogueText;
-    
-    private void Start()
-    {
-        ShowDialogue("hello");
-    }
 
-    // Permite trocar o conjunto de diálogos futuramente.
     public void SetDialogueSet(DialogueSet newDialogueSet)
     {
         if (newDialogueSet == null)
@@ -26,7 +20,6 @@ public class DialogueController : MonoBehaviour
         dialogueSet = newDialogueSet;
     }
 
-    // Procura e apresenta uma fala pelo seu identificador.
     public void ShowDialogue(string dialogueId)
     {
         if (dialogueSet == null)
@@ -43,7 +36,7 @@ public class DialogueController : MonoBehaviour
 
         if (dialogueSet.entries == null)
         {
-            Debug.LogError("A lista de diálogos está vazia ou inválida!", this);
+            Debug.LogError("A lista de diálogos está vazia!", this);
             return;
         }
 

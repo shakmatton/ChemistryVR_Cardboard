@@ -22,6 +22,10 @@ public class PlanetSelectionController : MonoBehaviour
     [Header("Animação")]
     [SerializeField, Min(0.1f)]
     private float transitionDuration = 1.5f;
+    
+    [Header("Diálogos")]
+    [SerializeField]
+    private DialogueFlowController dialogueFlowController;
 
     private struct PlanetPose
     {
@@ -104,22 +108,50 @@ public class PlanetSelectionController : MonoBehaviour
             return;
 
         if (!TryReadCoefficients(
-            out int h2, out int o2, out int h2o))
+                out int h2, out int o2, out int h2o))
             return;
 
         Transform selectedPlanet = DeterminePlanet(h2, o2, h2o);
 
-        if (selectedPlanet == null)
+        string resultDialogueId =
+            DetermineDialogueId(h2, o2, h2o);
+
+        if (selectedPlanet == null || resultDialogueId == null)
         {
             Debug.Log(
-                "Empate entre coeficientes. O planeta atual será mantido.");
+                "Empate entre coeficientes. " +
+                "A regra de desempate ainda não foi implementada.");
             return;
         }
 
+        // Se o planeta já estiver no suporte, não precisa animar novamente.
         if (selectedPlanet == currentDisplayedPlanet)
-            return;
+        {
+            if (dialogueFlowController != null)
+                dialogueFlowController.ShowResultDialogue(resultDialogueId);
 
-        StartCoroutine(SwapPlanet(selectedPlanet));
+            return;
+        }
+
+        StartCoroutine(
+            SwapPlanet(selectedPlanet, resultDialogueId));
+    }
+    
+    private string DetermineDialogueId(int h2, int o2, int h2o)
+    {
+        if (h2 == 2 && o2 == 1 && h2o == 2)
+            return "success";
+
+        if (o2 > h2 && o2 > h2o)
+            return "excess_o2";
+
+        if (h2 > o2 && h2 > h2o)
+            return "excess_h2";
+
+        if (h2o > h2 && h2o > o2)
+            return "excess_h2o";
+
+        return null;
     }
 
     private Transform DeterminePlanet(int h2, int o2, int h2o)
@@ -335,7 +367,7 @@ public class PlanetSelectionController : MonoBehaviour
     // TROCA POR TELETRANSPORTE
     // ============================================================
 
-    private IEnumerator SwapPlanet(Transform newPlanet)
+    private IEnumerator SwapPlanet(Transform newPlanet, string resultDialogueId)
     {
         isTransitioning = true;
 
@@ -381,6 +413,18 @@ public class PlanetSelectionController : MonoBehaviour
 
         currentDisplayedPlanet = newPlanet;
         isTransitioning = false;
+        
+        if (dialogueFlowController != null)
+        {
+            dialogueFlowController.ShowResultDialogue(
+                resultDialogueId);
+        }
+        else
+        {
+            Debug.LogError(
+                "DialogueFlowController não foi atribuído!",
+                gameObject);
+        }
     }
 
     private void ApplyPose(Transform target, PlanetPose pose)
