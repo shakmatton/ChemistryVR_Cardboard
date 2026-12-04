@@ -22,7 +22,7 @@ public class PlanetSelectionController : MonoBehaviour
     [Header("Animação")]
     [SerializeField, Min(0.1f)]
     private float transitionDuration = 1.5f;
-    
+
     [Header("Diálogos")]
     [SerializeField]
     private DialogueFlowController dialogueFlowController;
@@ -51,6 +51,9 @@ public class PlanetSelectionController : MonoBehaviour
     private readonly Dictionary<Transform, PlanetPose> homePoses =
         new Dictionary<Transform, PlanetPose>();
 
+    private readonly Dictionary<Transform, float> originalDimensions =
+        new Dictionary<Transform, float>();
+
     private readonly Dictionary<Transform, List<FadeMaterial>> fadeMaterials =
         new Dictionary<Transform, List<FadeMaterial>>();
 
@@ -58,10 +61,18 @@ public class PlanetSelectionController : MonoBehaviour
         new List<Material>();
 
     private PlanetPose displayPose;
+
+    // Dimensão visual original do WIP_Planet.
+    private float displayDimension;
+
     private Transform currentDisplayedPlanet;
 
     private bool isReady;
     private bool isTransitioning;
+
+    // ============================================================
+    // INICIALIZAÇÃO
+    // ============================================================
 
     private void Awake()
     {
@@ -81,18 +92,21 @@ public class PlanetSelectionController : MonoBehaviour
             return;
         }
 
-        // Guarda as posições e escalas originais dos planetas da mesa.
-        homePoses[earthlikePlanet] = new PlanetPose(earthlikePlanet);
-        homePoses[o2likePlanet] = new PlanetPose(o2likePlanet);
-        homePoses[h2likePlanet] = new PlanetPose(h2likePlanet);
-        homePoses[h2olikePlanet] = new PlanetPose(h2olikePlanet);
+        // Registra a posição, rotação e escala originais.
+        RegisterPlanet(earthlikePlanet);
+        RegisterPlanet(o2likePlanet);
+        RegisterPlanet(h2likePlanet);
+        RegisterPlanet(h2olikePlanet);
+        RegisterPlanet(wipPlanet);
 
-        // O WIP define a posição e a escala do suporte planetário.
-        displayPose = new PlanetPose(wipPlanet);
+        // O WIP define a posição, rotação e dimensão do suporte.
+        displayPose = homePoses[wipPlanet];
+
+        displayDimension = originalDimensions[wipPlanet];
 
         currentDisplayedPlanet = wipPlanet;
 
-        // Prepara os materiais para permitir o fade.
+        // Prepara os materiais para a animação de transparência.
         PreparePlanetFade(earthlikePlanet);
         PreparePlanetFade(o2likePlanet);
         PreparePlanetFade(h2likePlanet);
@@ -100,7 +114,62 @@ public class PlanetSelectionController : MonoBehaviour
         PreparePlanetFade(wipPlanet);
 
         isReady = true;
+
+        Debug.Log(
+            "[PlanetScale] Tamanho original do suporte: " +
+            displayDimension.ToString("F4"),
+            gameObject);
     }
+
+    private void RegisterPlanet(Transform planet)
+    {
+        homePoses[planet] = new PlanetPose(planet);
+
+        float dimension = MeasureVisualDimension(planet);
+
+        if (dimension <= 0.0001f)
+        {
+            Debug.LogError(
+                "Não foi possível medir as dimensões do planeta: " +
+                planet.name,
+                planet);
+            return;
+        }
+
+        originalDimensions[planet] = dimension;
+
+        Debug.Log(
+            "[PlanetScale] " + planet.name +
+            " | Local Scale: " + planet.localScale +
+            " | Dimensão visual original: " +
+            dimension.ToString("F4"),
+            planet);
+    }
+
+    // Mede a maior dimensão visual do planeta em coordenadas de mundo.
+    private float MeasureVisualDimension(Transform planet)
+    {
+        Renderer[] renderers =
+            planet.GetComponentsInChildren<Renderer>(true);
+
+        if (renderers.Length == 0)
+            return 0f;
+
+        Bounds combinedBounds = renderers[0].bounds;
+
+        foreach (Renderer renderer in renderers)
+        {
+            combinedBounds.Encapsulate(renderer.bounds);
+        }
+
+        Vector3 size = combinedBounds.size;
+
+        return Mathf.Max(size.x, size.y, size.z);
+    }
+
+    // ============================================================
+    // SELEÇÃO DO PLANETA
+    // ============================================================
 
     public void ConfirmEquation()
     {
@@ -108,7 +177,7 @@ public class PlanetSelectionController : MonoBehaviour
             return;
 
         if (!TryReadCoefficients(
-                out int h2, out int o2, out int h2o))
+            out int h2, out int o2, out int h2o))
             return;
 
         Transform selectedPlanet = DeterminePlanet(h2, o2, h2o);
@@ -120,15 +189,17 @@ public class PlanetSelectionController : MonoBehaviour
         {
             Debug.Log(
                 "Empate entre coeficientes. " +
-                "A regra de desempate ainda não foi implementada.");
+                "O planeta atual será mantido.");
             return;
         }
 
-        // Se o planeta já estiver no suporte, não precisa animar novamente.
         if (selectedPlanet == currentDisplayedPlanet)
         {
             if (dialogueFlowController != null)
-                dialogueFlowController.ShowResultDialogue(resultDialogueId);
+            {
+                dialogueFlowController.ShowResultDialogue(
+                    resultDialogueId);
+            }
 
             return;
         }
@@ -136,7 +207,24 @@ public class PlanetSelectionController : MonoBehaviour
         StartCoroutine(
             SwapPlanet(selectedPlanet, resultDialogueId));
     }
-    
+
+    private Transform DeterminePlanet(int h2, int o2, int h2o)
+    {
+        if (h2 == 2 && o2 == 1 && h2o == 2)
+            return earthlikePlanet;
+
+        if (h2 > o2 && h2 > h2o)
+            return h2likePlanet;
+
+        if (o2 > h2 && o2 > h2o)
+            return o2likePlanet;
+
+        if (h2o > h2 && h2o > o2)
+            return h2olikePlanet;
+
+        return null;
+    }
+
     private string DetermineDialogueId(int h2, int o2, int h2o)
     {
         if (h2 == 2 && o2 == 1 && h2o == 2)
@@ -151,25 +239,6 @@ public class PlanetSelectionController : MonoBehaviour
         if (h2o > h2 && h2o > o2)
             return "excess_h2o";
 
-        return null;
-    }
-
-    private Transform DeterminePlanet(int h2, int o2, int h2o)
-    {
-        // A equação correta sempre produz o planeta Terra.
-        if (h2 == 2 && o2 == 1 && h2o == 2)
-            return earthlikePlanet;
-
-        if (h2 > o2 && h2 > h2o)
-            return h2likePlanet;
-
-        if (o2 > h2 && o2 > h2o)
-            return o2likePlanet;
-
-        if (h2o > h2 && h2o > o2)
-            return h2olikePlanet;
-
-        // Outros empates serão tratados futuramente.
         return null;
     }
 
@@ -202,19 +271,57 @@ public class PlanetSelectionController : MonoBehaviour
     }
 
     // ============================================================
+    // CÁLCULO DAS ESCALAS
+    // ============================================================
+
+    private Vector3 CalculateScaleForDimension(
+        Transform planet,
+        float desiredDimension)
+    {
+        float originalDimension = originalDimensions[planet];
+
+        if (originalDimension <= 0.0001f)
+        {
+            Debug.LogError(
+                "Dimensão original inválida: " + planet.name,
+                planet);
+
+            return homePoses[planet].scale;
+        }
+
+        // Multiplicador necessário para alcançar o tamanho desejado.
+        float scaleMultiplier =
+            desiredDimension / originalDimension;
+
+        // Parte sempre da escala original, nunca da escala atual.
+        Vector3 originalScale = homePoses[planet].scale;
+
+        return originalScale * scaleMultiplier;
+    }
+
+    // Posiciona e orienta sem alterar a escala.
+    private void ApplyLocation(
+        Transform target,
+        PlanetPose destination)
+    {
+        target.localPosition = destination.position;
+        target.localRotation = destination.rotation;
+    }
+
+    // ============================================================
     // PREPARAÇÃO DOS MATERIAIS PARA O FADE
     // ============================================================
 
     private void PreparePlanetFade(Transform planet)
     {
-        List<FadeMaterial> planetMaterials = new List<FadeMaterial>();
+        List<FadeMaterial> planetMaterials =
+            new List<FadeMaterial>();
 
         Renderer[] renderers =
             planet.GetComponentsInChildren<Renderer>(true);
 
         foreach (Renderer renderer in renderers)
         {
-            // Cria instâncias próprias dos materiais.
             Material[] materials = renderer.materials;
             renderer.materials = materials;
 
@@ -259,7 +366,6 @@ public class PlanetSelectionController : MonoBehaviour
 
     private void ConfigureTransparency(Material material)
     {
-        // Materiais URP/Lit.
         if (material.HasProperty("_Surface"))
         {
             material.SetFloat("_Surface", 1f);
@@ -282,9 +388,9 @@ public class PlanetSelectionController : MonoBehaviour
             material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
             material.DisableKeyword("_ALPHAMODULATE_ON");
 
-            material.renderQueue = (int)RenderQueue.Transparent;
+            material.renderQueue =
+                (int)RenderQueue.Transparent;
         }
-        // Materiais do shader Standard.
         else if (material.HasProperty("_Mode"))
         {
             material.SetFloat("_Mode", 2f);
@@ -303,14 +409,15 @@ public class PlanetSelectionController : MonoBehaviour
             material.EnableKeyword("_ALPHABLEND_ON");
             material.DisableKeyword("_ALPHAPREMULTIPLY_ON");
 
-            material.renderQueue = (int)RenderQueue.Transparent;
+            material.renderQueue =
+                (int)RenderQueue.Transparent;
         }
         else
         {
             Debug.LogWarning(
                 "O material " + material.name +
-                " não possui configuração de transparência conhecida. " +
-                "Verifique se o Shader já suporta Alpha.");
+                " não possui configuração de transparência conhecida.",
+                gameObject);
         }
     }
 
@@ -364,21 +471,19 @@ public class PlanetSelectionController : MonoBehaviour
     }
 
     // ============================================================
-    // TROCA POR TELETRANSPORTE
+    // TROCA DOS PLANETAS POR TELETRANSPORTE
     // ============================================================
 
-    private IEnumerator SwapPlanet(Transform newPlanet, string resultDialogueId)
+    private IEnumerator SwapPlanet(
+        Transform newPlanet,
+        string resultDialogueId)
     {
         isTransitioning = true;
 
         Transform previousPlanet = currentDisplayedPlanet;
 
-        // Os planetas envolvidos na transição.
-        List<Transform> affectedPlanets = new List<Transform>
-        {
-            wipPlanet,
-            newPlanet
-        };
+        List<Transform> affectedPlanets =
+            new List<Transform> { wipPlanet, newPlanet };
 
         if (previousPlanet != wipPlanet)
             affectedPlanets.Add(previousPlanet);
@@ -386,34 +491,49 @@ public class PlanetSelectionController : MonoBehaviour
         float halfDuration =
             Mathf.Max(0.05f, transitionDuration * 0.5f);
 
-        // 1. Todos desaparecem nos lugares onde estão.
+        // 1. Desaparecimento.
         yield return FadePlanets(
             affectedPlanets, 1f, 0f, halfDuration);
 
-        // 2. Teletransporte: alteração instantânea das poses.
-        // O WIP ocupa o antigo lugar do planeta escolhido.
-        PlanetPose wipTarget = homePoses[newPlanet];
+        // 2. Teletransporte e adequação das dimensões.
 
-        ApplyPose(wipPlanet, wipTarget);
+        // O WIP vai para o lugar original do planeta escolhido.
+        PlanetPose wipDestination = homePoses[newPlanet];
 
-        // O novo planeta escolhido ocupa o suporte.
-        ApplyPose(newPlanet, displayPose);
+        ApplyLocation(wipPlanet, wipDestination);
+
+        wipPlanet.localScale =
+            CalculateScaleForDimension(
+                wipPlanet,
+                originalDimensions[newPlanet]);
+
+        // O planeta escolhido vai para o suporte.
+        ApplyLocation(newPlanet, displayPose);
+
+        newPlanet.localScale =
+            CalculateScaleForDimension(
+                newPlanet,
+                displayDimension);
 
         // O planeta anteriormente destacado retorna à mesa.
         if (previousPlanet != wipPlanet)
         {
-            ApplyPose(
-                previousPlanet,
-                homePoses[previousPlanet]);
+            PlanetPose previousDestination =
+                homePoses[previousPlanet];
+
+            ApplyLocation(previousPlanet, previousDestination);
+
+            previousPlanet.localScale =
+                previousDestination.scale;
         }
 
-        // 3. Todos reaparecem nos novos lugares.
+        // 3. Reaparecimento.
         yield return FadePlanets(
             affectedPlanets, 0f, 1f, halfDuration);
 
         currentDisplayedPlanet = newPlanet;
         isTransitioning = false;
-        
+
         if (dialogueFlowController != null)
         {
             dialogueFlowController.ShowResultDialogue(
@@ -427,15 +547,8 @@ public class PlanetSelectionController : MonoBehaviour
         }
     }
 
-    private void ApplyPose(Transform target, PlanetPose pose)
-    {
-        target.localPosition = pose.position;
-        target.localRotation = pose.rotation;
-        target.localScale = pose.scale;
-    }
-
     // ============================================================
-    // VALIDAÇÃO
+    // VALIDAÇÃO E LIMPEZA
     // ============================================================
 
     private bool ValidateReferences()
@@ -461,7 +574,6 @@ public class PlanetSelectionController : MonoBehaviour
 
     private void OnDestroy()
     {
-        // Libera as instâncias de materiais criadas em runtime.
         foreach (Material material in runtimeMaterials)
         {
             if (material != null)
